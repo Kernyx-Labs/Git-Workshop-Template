@@ -1,0 +1,65 @@
+name: Check
+
+run-name: Check section ${{ inputs.section }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      section:
+        description: Section to check
+        required: true
+        type: choice
+        options: ["00", "01", "02", "03", "04", "05", "06"]
+      pairing_code:
+        description: Your pairing code, only if this is not your repository (section 06)
+        required: false
+        type: string
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Download the checker
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/check" \
+            https://github.com/Kernyx-Labs/Git-Workshop-Template/raw/main/check
+          chmod +x "$RUNNER_TEMP/check"
+          echo "CHECKER_STATE=$RUNNER_TEMP/checker" >> "$GITHUB_ENV"
+
+      - name: Load the pairing code
+        env:
+          CHECKER_KEY: ${{ secrets.CHECKER_KEY }}
+          PAIRING_CODE: ${{ inputs.pairing_code }}
+        run: |
+          if [ -n "$PAIRING_CODE" ]; then
+            echo "::add-mask::$PAIRING_CODE"
+            KEY="$PAIRING_CODE"
+          else
+            KEY="$CHECKER_KEY"
+          fi
+          if [ -z "$KEY" ]; then
+            echo "::error::No pairing code. Copy the pairing code of your Epiwork workshop page into a secret named CHECKER_KEY: Settings > Secrets and variables > Actions > New repository secret."
+            exit 1
+          fi
+          "$RUNNER_TEMP/check" --pair "$KEY" > /dev/null \
+            || { echo "::error::This is not a valid pairing code: check the CHECKER_KEY secret, or the code you typed."; exit 1; }
+
+      - name: Check section ${{ inputs.section }}
+        env:
+          SECTION: ${{ inputs.section }}
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/check" "$SECTION" | tee "$RUNNER_TEMP/result"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '```'
+            sed -e 's/\x1b\[[0-9;]*m//g' -e '/^::/d' "$RUNNER_TEMP/result" 2>/dev/null
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
